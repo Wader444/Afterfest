@@ -1,0 +1,8 @@
+node_modules/
+frontend/dist/
+.aws-sam/
+samconfig.toml
+.env
+.env.*
+!.env.example
+*.log

@@ -1,0 +1,99 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: AfterFest Enterprise - Multi-Role Campus Tech Fest Logistics & Transportation Platform
+
+Parameters:
+  FrontendOrigin:
+    Type: String
+    Description: Exact browser origin, without a trailing slash (e.g. https://main.xxxx.amplifyapp.com)
+    Default: http://localhost:5173
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 24
+    Description: Random secret (24+ chars) used to sign role-based JWT session tokens
+  ShowDemoAccounts:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: Set to 'true' only for sandbox demos to show quick-fill demo credentials on /login
+  RiderCode:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Optional legacy shared rider bearer code (leave blank for JWT-only auth)
+  DispatcherCode:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Optional legacy shared dispatcher bearer code (leave blank for JWT-only auth)
+
+Resources:
+  BoardTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+
+  BoardApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowHeaders: [content-type, authorization]
+        AllowMethods: [GET, POST, PATCH, DELETE, OPTIONS]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+
+  BoardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: lambda.handler
+      Runtime: nodejs22.x
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BoardTable
+          JWT_SECRET: !Ref JwtSecret
+          SHOW_DEMO_ACCOUNTS: !Ref ShowDemoAccounts
+          RIDER_CODE: !Ref RiderCode
+          DISPATCHER_CODE: !Ref DispatcherCode
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:Scan
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt BoardTable.Arn
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoardApi
+            Path: /api/{proxy+}
+            Method: ANY
+
+Outputs:
+  ApiBase:
+    Description: Base URL for VITE_API_BASE_URL (no trailing slash)
+    Value: !Sub 'https://${BoardApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  TableName:
+    Description: DynamoDB single-table name for seed-aws.mjs
+    Value: !Ref BoardTable
+  Region:
+    Description: AWS region of this deployment
+    Value: !Ref AWS::Region
