@@ -58,9 +58,9 @@ export function App() {
   const inFlight = useRef(false)
 
   const navigate = useCallback((nextPath: string, replace = false) => {
-    const normalized = normalizePath(nextPath)
-    if (replace) history.replaceState(null, '', normalized)
-    else history.pushState(null, '', normalized)
+    const normalized = normalizePath(nextPath.split('?')[0])
+    if (replace) history.replaceState(null, '', nextPath)
+    else history.pushState(null, '', nextPath)
     setPath(normalized)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -92,16 +92,11 @@ export function App() {
     if (inFlight.current) return
     inFlight.current = true
     try {
-      const [tripsRes, eventsRes, venuesRes, annRes] = await Promise.all([
-        api<{ trips: Trip[] }>('/api/trips', 'GET', undefined, ''),
-        api<{ events: FestEvent[] }>('/api/events', 'GET', undefined, ''),
-        api<{ venues: Venue[] }>('/api/venues', 'GET', undefined, ''),
-        api<{ announcements: Announcement[] }>('/api/announcements', 'GET', undefined, '')
-      ])
-      setTrips(tripsRes.trips)
-      setEvents(eventsRes.events)
-      setVenues(venuesRes.venues)
-      setAnnouncements(annRes.announcements)
+      const board = await api<{trips:Trip[], events:FestEvent[], venues:Venue[], announcements:Announcement[]}>('/api/board', 'GET', undefined, '')
+      setTrips(board.trips)
+      setEvents(board.events)
+      setVenues(board.venues)
+      setAnnouncements(board.announcements)
 
       const token = getStoredToken()
       if (token && user) {
@@ -147,7 +142,9 @@ export function App() {
 
   useEffect(() => {
     void refresh()
-    const poll = setInterval(refresh, 5000)
+    const onVisibility = () => { if (!document.hidden) void refresh() }
+    const poll = setInterval(onVisibility, 5000)
+    document.addEventListener('visibilitychange', onVisibility)
     const tick = setInterval(() => setNow(Date.now()), 1000)
     const onNet = (e: Event) => {
       if (e.type === 'offline') setOffline(true)
@@ -157,6 +154,7 @@ export function App() {
     window.addEventListener('online', onNet)
     return () => {
       clearInterval(poll)
+      document.removeEventListener('visibilitychange', onVisibility)
       clearInterval(tick)
       window.removeEventListener('offline', onNet)
       window.removeEventListener('online', onNet)
@@ -180,7 +178,8 @@ export function App() {
   }
 
   const fresh = !!lastSync && !offline && now - lastSync < 18000
-  const initialRoleParam = (new URLSearchParams(location.search).get('role') || 'student') as Role
+  const requested = new URLSearchParams(location.search).get('role')
+  const initialRoleParam = (requested && ['student','attendee','organizer','dispatcher','admin'].includes(requested) ? requested : 'student') as Role
 
   // Strict route guard for staff portals
   if (path === '/login' && authReady) {
@@ -235,7 +234,7 @@ export function App() {
             <span className="brand-icon"><Icon name="bus" size={19} /></span>
             <span>
               AfterFest
-              <small>ENTERPRISE CAMPUS OS</small>
+              <small>WINTER FESTIVAL</small>
             </span>
           </a>
 
@@ -338,7 +337,7 @@ export function App() {
         )}
 
         <footer>
-          <span><Icon name="bus" size={15} /> AfterFest Enterprise</span>
+          <span><Icon name="bus" size={15} /> AfterFest</span>
           <p>
             Role portals: <a href="/login?role=student" onClick={e => { e.preventDefault(); navigate('/login?role=student') }}>Student</a> ·{' '}
             <a href="/login?role=organizer" onClick={e => { e.preventDefault(); navigate('/organizer') }}>Organizer</a> ·{' '}

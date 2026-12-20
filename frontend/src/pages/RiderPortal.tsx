@@ -1,3 +1,4 @@
+import { NightRide } from '../components/NightRide'
 import { useMemo, useState } from 'react'
 import { api, ApiError, formatIST, isBookable } from '../api'
 import { Announcement, EventRsvp, FestEvent, Reservation, Trip, User, Venue } from '../types'
@@ -39,6 +40,7 @@ export function RiderPortal({
   const [busyId, setBusyId] = useState('')
   const [notice, setNotice] = useState<{ text: string; problem?: boolean } | null>(null)
   const [passQr, setPassQr] = useState<Reservation | null>(null)
+  const [venueId, setVenueId] = useState('')
   const [highlightGate, setHighlightGate] = useState<string | undefined>(undefined)
 
   const routes = useMemo(() => ['All routes', ...new Set(trips.map(t => t.destination))], [trips])
@@ -51,7 +53,7 @@ export function RiderPortal({
   const nextTrip = filteredTrips.find(isBookable)
   const otherTrips = filteredTrips.filter(t => t.id !== nextTrip?.id)
 
-  const activeReservation = reservations.find(r => r.status === 'reserved' || r.status === 'boarded')
+  const activeReservation = reservations.find(r => r.status === 'reserved') || reservations.filter(r => r.status === 'boarded').sort((a,b)=>b.createdAt.localeCompare(a.createdAt))[0]
   const bookedTrip = activeReservation ? trips.find(t => t.id === activeReservation.tripId) : undefined
   const rsvpIds = useMemo(() => new Set(rsvps.map(r => r.eventId)), [rsvps])
 
@@ -79,6 +81,12 @@ export function RiderPortal({
         tripId: trip.id,
         requestId: reqId
       })
+      if (reservation.status === 'cancelled') {
+        try { sessionStorage.removeItem(key) } catch {}
+        setNotice({ text: 'That pass was released. Tap reserve again for a new seat.', problem: true })
+        onRefresh()
+        return
+      }
       setNotice({
         text: `Seat confirmed! Pass ${reservation.passCode || reservation.id.slice(-6).toUpperCase()} issued for ${trip.time} ${trip.destination} (${trip.gate}).`
       })
@@ -131,25 +139,26 @@ export function RiderPortal({
     }
   }
 
-  const urgentAlert = announcements.find(a => a.severity === 'urgent' || a.severity === 'warning')
+  const urgentAlert = announcements.find(a => (a.severity === 'urgent' || a.severity === 'warning') &&
+    (a.id !== 'ann-2' || trips.some(t => t.id === 'metro-2040' && t.seats === 1 && t.gate === 'Gate 2' && isBookable(t))))
 
   return (
     <div className="portal-page">
       <section className="mast compact">
         <div className="eyebrow">
-          <Icon name="snow" size={15} /> {user ? `${user.role.toUpperCase()} PASS · ${user.passId}` : 'PUBLIC LIVE BOARD'} <span></span> WINTER CAMPUS FEST
+          <Icon name="snow" size={15} /> {user ? `${user.role.toUpperCase()} PASS · ${user.passId}` : 'DEPARTURES'} <span></span> WINTER TECH FEST
         </div>
-        <h1>{user ? <>Hey, <em>{user.name.split(' ')[0]}.</em></> : <>The way <em>home.</em></>}</h1>
+        <h1>{user ? <>Hey, <em>{user.name.split(' ')[0]}.</em></> : <>Campus <em>shuttles</em></>}</h1>
         <p>
           {user
-            ? 'Check your gate, reserve shuttle seats atomically, RSVP to sessions, and navigate campus venues.'
-            : 'Real-time campus shuttle departures. Sign in with your student or attendee credentials to reserve a seat.'}
+            ? 'Reserve a seat, find your gate or check the evening schedule.'
+            : 'Check times and gates here. Sign in to reserve a seat.'}
         </p>
-        <div className="track-lines" aria-hidden="true"><b /><b /><b /><i /><i /></div>
+        <NightRide />
       </section>
 
       <div className="subnav" role="tablist" aria-label="Rider sections">
-        <button className={tab === 'shuttles' ? 'active' : ''} onClick={() => setTab('shuttles')}><Icon name="bus" size={16} /> Shuttles &amp; Pass</button>
+        <button className={tab === 'shuttles' ? 'active' : ''} onClick={() => setTab('shuttles')}><Icon name="bus" size={16} /> Shuttles</button>
         <button className={tab === 'events' ? 'active' : ''} onClick={() => setTab('events')}><Icon name="calendar" size={16} /> Events ({events.length})</button>
         <button className={tab === 'map' ? 'active' : ''} onClick={() => setTab('map')}><Icon name="map" size={16} /> Campus Map</button>
         <button className={tab === 'alerts' ? 'active' : ''} onClick={() => setTab('alerts')}><Icon name="bell" size={16} /> Alerts ({announcements.length})</button>
@@ -159,7 +168,7 @@ export function RiderPortal({
         <div className="banner-strip">
           <Icon name="bell" size={16} />
           <div>
-            <strong>{urgentAlert.title}</strong> — {urgentAlert.message}
+            <strong>{urgentAlert.title}</strong> · {urgentAlert.message}
           </div>
         </div>
       )}
@@ -197,6 +206,7 @@ export function RiderPortal({
                     className="row-button"
                     type="button"
                     onClick={() => {
+                      setVenueId('')
                       setHighlightGate(bookedTrip.gate)
                       setTab('map')
                     }}
@@ -227,9 +237,9 @@ export function RiderPortal({
           </div>
 
           {nextTrip && (
-            <article className="featured">
+            <article className="featured" key={nextTrip.id}>
               <div className="featured-top">
-                <span className="kicker">NEXT DEPARTURE WITH SEATS</span>
+                <span className="kicker"><Icon name="clock" size={15}/> NEXT AVAILABLE</span>
                 <TripStatusBadge status={nextTrip.status} seats={nextTrip.seats} />
               </div>
               <div className="dep">
@@ -253,7 +263,7 @@ export function RiderPortal({
               <div className="action">
                 <span>
                   {nextTrip.seats === 1
-                    ? 'Only 1 seat remaining — atomic reservation prevents double-booking.'
+                    ? 'One seat left. Your pass confirms the booking.'
                     : nextTrip.status === 'boarding'
                     ? 'Boarding now. Proceed directly to ' + nextTrip.gate + '.'
                     : 'Use indoor waiting area near ' + nextTrip.gate + '.'}
@@ -263,6 +273,7 @@ export function RiderPortal({
                     className="row-button"
                     type="button"
                     onClick={() => {
+                      setVenueId('')
                       setHighlightGate(nextTrip.gate)
                       setTab('map')
                     }}
@@ -271,13 +282,14 @@ export function RiderPortal({
                   </button>
                   <button
                     className="primary"
-                    disabled={!fresh || !!busyId || (!!user && activeReservation?.tripId === nextTrip.id)}
+                    disabled={!fresh || !!busyId || (!!user && activeReservation?.status === 'reserved')}
                     onClick={() => reserve(nextTrip)}
                   >
                     {!user
                       ? 'Sign in to reserve'
                       : activeReservation?.tripId === nextTrip.id
                       ? 'Pass issued'
+                      : activeReservation?.status === 'reserved' ? 'Seat already held'
                       : busyId === nextTrip.id
                       ? 'Reserving…'
                       : 'Reserve one seat'}
@@ -291,7 +303,7 @@ export function RiderPortal({
           {otherTrips.length > 0 && (
             <div className="card-panel">
               <div className="panel-head">
-                <h3>All scheduled departures</h3>
+                <h3>Other departures</h3>
                 <span className="muted-sm">{otherTrips.length} more shuttles</span>
               </div>
               <div className="trip-list">
@@ -317,7 +329,7 @@ export function RiderPortal({
                         {isBookable(t) && (
                           <button
                             className="row-button"
-                            disabled={!fresh || !!busyId || (!!user && activeReservation?.tripId === t.id)}
+                            disabled={!fresh || !!busyId || (!!user && activeReservation?.status === 'reserved')}
                             onClick={() => reserve(t)}
                           >
                             {!user ? 'Sign in' : activeReservation?.tripId === t.id ? 'Booked' : 'Reserve'}
@@ -371,6 +383,7 @@ export function RiderPortal({
                         className="row-button"
                         type="button"
                         onClick={() => {
+                          setVenueId(ev.venueId)
                           setHighlightGate(ev.nearestGate)
                           setTab('map')
                         }}
@@ -394,7 +407,7 @@ export function RiderPortal({
 
       {tab === 'map' && (
         <section className="section-stack">
-          <CampusMap venues={venues} events={events} trips={trips} highlightGate={highlightGate} />
+          <CampusMap venueId={venueId} venues={venues} events={events} trips={trips} highlightGate={highlightGate} />
         </section>
       )}
 

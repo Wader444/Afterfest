@@ -7,12 +7,13 @@ interface Props {
   venues: Venue[]
   events: FestEvent[]
   trips: Trip[]
+  venueId?: string
   highlightGate?: string
   onSelectGate?: (gate: string) => void
 }
 
-export function CampusMap({ venues, events, trips, highlightGate, onSelectGate }: Props) {
-  const [selectedId, setSelectedId] = useState<string>('main-auditorium')
+export function CampusMap({ venueId, venues, events, trips, highlightGate, onSelectGate }: Props) {
+  const [selectedId, setSelectedId] = useState<string>(venueId || venues.find(v => v.name === highlightGate)?.id || 'main-auditorium')
 
   const selected = useMemo(
     () => venues.find(v => v.id === selectedId) || venues[0],
@@ -105,7 +106,8 @@ export function CampusMap({ venues, events, trips, highlightGate, onSelectGate }
             return (
               <g
                 key={node.id}
-                className="map-node"
+                className="map-node" tabIndex={0} role="button" aria-label={node.name}
+                onKeyDown={e=>{if (e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedId(node.id)}}}
                 transform={`translate(${node.x}, ${node.y})`}
                 onClick={() => {
                   setSelectedId(node.id)

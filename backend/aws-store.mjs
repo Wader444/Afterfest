@@ -33,7 +33,9 @@ async function patchItem(kind,id,change,{trackGate=false}={}){
  for(let attempt=0;attempt<4;attempt++){
   const current=await get(kind,id)
   if(!current)throw fault(404,`${kind} not found.`)
-  const next={...change,updatedAt:new Date(Math.max(Date.now(),Date.parse(current.updatedAt||0)+1)).toISOString()}
+  const {expectedSeats,...edits}=change
+  if(expectedSeats!==undefined&&current.seats!==expectedSeats)throw fault(409,'Seat count changed. Refresh the trip.')
+  const next={...edits,updatedAt:new Date(Math.max(Date.now(),Date.parse(current.updatedAt||0)+1)).toISOString()}
   if(trackGate&&change.gate&&change.gate!==current.gate)next.previousGate=current.gate
   const entries=Object.entries(next)
   const names=Object.fromEntries(entries.map(([name],i)=>['#k'+i,name]))
@@ -43,9 +45,9 @@ async function patchItem(kind,id,change,{trackGate=false}={}){
     TableName,
     Key:key(kind,id),
     UpdateExpression:'SET '+entries.map((_,i)=>`#k${i}=:v${i}`).join(', '),
-    ConditionExpression:'attribute_not_exists(updatedAt) OR updatedAt=:old',
+    ConditionExpression:'attribute_exists(pk) AND (attribute_not_exists(updatedAt) OR updatedAt=:old)'+(expectedSeats===undefined?'':' AND seats=:priorSeats'),
     ExpressionAttributeNames:names,
-    ExpressionAttributeValues:values,
+    ExpressionAttributeValues:expectedSeats===undefined?values:{...values,':priorSeats':expectedSeats},
     ReturnValues:'ALL_NEW'
    }))
    return strip(Attributes)
@@ -123,10 +125,15 @@ export const awsStore={
   for(let attempt=0;attempt<4;attempt++){
    const prior=await get('reservation',id)
    if(prior)return replay(prior,tripId,user)
+   if(user&&attempt===0){
+    const previous=await awsStore.listUserReservations(user.id)
+    const active=previous.find(r=>r.status==='reserved')
+    if(active)return replay(active,tripId,user)
+   }
    const reservation={
     id,
     tripId,
-    passCode:id.slice(-6).toUpperCase(),
+    passCode:randomUUID().slice(0,8).toUpperCase(),
     status:'reserved',
     userId:user?.id||'guest',
     userName:user?.name||'Demo Rider',
@@ -145,6 +152,8 @@ export const awsStore={
        ExpressionAttributeNames:{'#status':'status'},
        ExpressionAttributeValues:{':one':1,':scheduled':'scheduled',':delayed':'delayed',':boarding':'boarding'}
       }},
+      ...(user?[{Put:{TableName,Item:{...key('active',user.id),reservationId:id},ConditionExpression:'attribute_not_exists(pk)'}}]:[]),
+      {Put:{TableName,Item:{...key('code',reservation.passCode),reservationId:id},ConditionExpression:'attribute_not_exists(pk)'}},
       {Put:{TableName,Item:{...key('reservation',id),...reservation},ConditionExpression:'attribute_not_exists(pk)'}}
      ]
     }))
@@ -153,6 +162,7 @@ export const awsStore={
     if(!['TransactionCanceledException','TransactionConflictException'].includes(e.name))throw e
     const committed=await get('reservation',id)
     if(committed)return replay(committed,tripId,user)
+    if(user&&await get('active',user.id))throw fault(409,'Release your current seat before reserving another.')
     const t=await get('trip',tripId)
     if(!t)throw fault(404,'Departure not found.')
     if(!bookable(t))throw fault(409,'No seats remain on this departure.')
@@ -174,16 +184,18 @@ export const awsStore={
      TableName,
      Key:key('reservation',id),
      UpdateExpression:'SET #status = :cancelled, cancelledAt = :now',
-     ConditionExpression:'#status = :reserved',
+     ConditionExpression:'#status = :reserved AND tripId = :trip',
      ExpressionAttributeNames:{'#status':'status'},
-     ExpressionAttributeValues:{':cancelled':'cancelled',':reserved':'reserved',':now':cancelledAt}
+     ExpressionAttributeValues:{':trip':r.tripId,':cancelled':'cancelled',':reserved':'reserved',':now':cancelledAt}
     }},
     {Update:{
      TableName,
      Key:key('trip',r.tripId),
+     ConditionExpression:'seats < #cap',ExpressionAttributeNames:{'#cap':'capacity'},
      UpdateExpression:'SET seats = seats + :one',
      ExpressionAttributeValues:{':one':1}
-    }}
+    }},
+    {Delete:{TableName,Key:key('active',r.userId),ConditionExpression:'attribute_not_exists(pk) OR reservationId=:id',ExpressionAttributeValues:{':id':id}}}
    ]
   }))
   return {...strip(r),status:'cancelled',cancelledAt}
@@ -194,24 +206,25 @@ export const awsStore={
   return all.filter(r=>r.userId===userId)
  },
  async getReservation(id){const r=await get('reservation',id);return r?strip(r):null},
- async checkInReservation(codeOrId,actor){
+ async checkInReservation(codeOrId,actor,expectedTrip){
   const needle=String(codeOrId||'').trim().toUpperCase()
   const all=await scanPrefix('reservation#')
-  const r=all.find(x=>x.id.toUpperCase()===needle||(x.passCode||'').toUpperCase()===needle)
+  const r=all.find(x=>(x.passCode||'').toUpperCase()===needle)||all.find(x=>x.id.toUpperCase()===needle)
+  if(expectedTrip&&r&&r.tripId!==expectedTrip)throw fault(409,'This pass belongs to another departure.')
   if(!r)throw fault(404,'Boarding pass not found.')
   if(r.status==='cancelled')throw fault(409,'This boarding pass was cancelled.')
   if(r.status==='boarded')throw fault(409,'Passenger already boarded at '+r.boardedAt)
   const boardedAt=new Date().toISOString()
-  const {Attributes}=await db.send(new UpdateCommand({
-   TableName,
-   Key:key('reservation',r.id),
-   UpdateExpression:'SET #status = :b, boardedAt = :at, boardedBy = :by',
-   ConditionExpression:'#status = :res',
-   ExpressionAttributeNames:{'#status':'status'},
-   ExpressionAttributeValues:{':b':'boarded',':res':'reserved',':at':boardedAt,':by':actor?.name||'Dispatcher'},
-   ReturnValues:'ALL_NEW'
-  }))
-  return strip(Attributes)
+  const boardedBy=actor?.name||'Dispatcher'
+  await db.send(new TransactWriteCommand({TransactItems:[
+   {Update:{TableName,Key:key('reservation',r.id),
+    UpdateExpression:'SET #status = :b, boardedAt = :at, boardedBy = :by',
+    ConditionExpression:'#status = :res AND tripId = :trip',
+    ExpressionAttributeNames:{'#status':'status'},
+    ExpressionAttributeValues:{':b':'boarded',':res':'reserved',':at':boardedAt,':by':boardedBy,':trip':r.tripId}}},
+   {Delete:{TableName,Key:key('active',r.userId),ConditionExpression:'attribute_not_exists(pk) OR reservationId=:id',ExpressionAttributeValues:{':id':r.id}}}
+  ]}))
+  return {...r,status:'boarded',boardedAt,boardedBy}
  },
  async reassignReservation(id,toTripId){
   const r=await get('reservation',id)
@@ -225,8 +238,8 @@ export const awsStore={
   await db.send(new TransactWriteCommand({
    TransactItems:[
     {Update:{TableName,Key:key('trip',toTripId),UpdateExpression:'SET seats = seats - :one',ConditionExpression:'seats >= :one AND #status IN (:s,:d,:b)',ExpressionAttributeNames:{'#status':'status'},ExpressionAttributeValues:{':one':1,':s':'scheduled',':d':'delayed',':b':'boarding'}}},
-    {Update:{TableName,Key:key('trip',r.tripId),UpdateExpression:'SET seats = seats + :one',ExpressionAttributeValues:{':one':1}}},
-    {Update:{TableName,Key:key('reservation',id),UpdateExpression:'SET previousTripId = :old, tripId = :new, reassignedAt = :now',ConditionExpression:'#status = :res',ExpressionAttributeNames:{'#status':'status'},ExpressionAttributeValues:{':old':r.tripId,':new':toTripId,':now':now,':res':'reserved'}}}
+    {Update:{TableName,Key:key('trip',r.tripId),UpdateExpression:'SET seats = seats + :one',ConditionExpression:'seats < #cap',ExpressionAttributeNames:{'#cap':'capacity'},ExpressionAttributeValues:{':one':1}}},
+    {Update:{TableName,Key:key('reservation',id),UpdateExpression:'SET previousTripId = :old, tripId = :new, reassignedAt = :now',ConditionExpression:'#status = :res AND tripId = :old',ExpressionAttributeNames:{'#status':'status'},ExpressionAttributeValues:{':old':r.tripId,':new':toTripId,':now':now,':res':'reserved'}}}
    ]
   }))
   return {...strip(r),previousTripId:r.tripId,tripId:toTripId,reassignedAt:now}

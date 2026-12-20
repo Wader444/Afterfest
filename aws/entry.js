@@ -1,7 +1,7 @@
 // Compiled into the CloudFormation Lambda together with the app and static assets.
 const {randomBytes,createHmac} = require('node:crypto')
 const {DynamoDBClient} = require('@aws-sdk/client-dynamodb')
-const {DynamoDBDocumentClient,GetCommand,TransactWriteCommand} = require('@aws-sdk/lib-dynamodb')
+const {DynamoDBDocumentClient,GetCommand,TransactWriteCommand,UpdateCommand} = require('@aws-sdk/lib-dynamodb')
 const data = require('./data.mjs')
 const {makeApi} = require('./api.mjs')
 const {awsStore} = require('./aws-store.mjs')
@@ -44,7 +44,13 @@ async function start() {
 }
 
 let ready
-exports.handler = async (event) => {
+const controls={
+  'content-security-policy':"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
+  'strict-transport-security':'max-age=31536000',
+  'x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer',
+  'permissions-policy':'camera=(), microphone=(), geolocation=()'
+}
+async function handle(event) {
   const http = event.requestContext?.http
   // Only a separate IAM-authorized Lambda invocation can request the initial logins.
   // HTTP API v2 always wraps client data inside body/headers/queryStringParameters.
@@ -68,5 +74,29 @@ exports.handler = async (event) => {
   const {key,route}=await ready
   if (owner) return data.DEMO_ACCOUNTS.map(({role,email})=>({role,email,password:initialPassword(key,email)}))
   const body = event.isBase64Encoded?Buffer.from(event.body||'','base64').toString():event.body||''
+  if(Buffer.byteLength(body)>16384)return {statusCode:413,body:JSON.stringify({error:'Request too large.'})}
+  if(http.sourceIp&&http.method==='POST'&&['/api/auth/login','/api/auth/register'].includes(path)){
+    // Shared across cold starts, with a short TTL. No source address in the table.
+    const minute=Math.floor(Date.now()/60000)
+    const limit=path.endsWith('login')?30:12
+    try {
+      await db.send(new UpdateCommand({TableName,
+        Key:{pk:'limit#'+derive(key,[http.sourceIp,minute,path].join('/'))},
+        UpdateExpression:'SET expiresAt = :end ADD #n :one',
+        ConditionExpression:'attribute_not_exists(#n) OR #n < :max',
+        ExpressionAttributeNames:{'#n':'attempts'},
+        ExpressionAttributeValues:{':max':limit,':one':1,':end':(minute+2)*60}
+      }))
+    } catch(error) {
+      if(error.name!=='ConditionalCheckFailedException')throw error
+      return {statusCode:429,headers:{'retry-after':'60'},body:JSON.stringify({error:'Please wait a minute before trying again.'})}
+    }
+  }
   return route(http.method,path,event.headers||{},body)
+}
+
+exports.handler=async(event)=>{
+  const result=await handle(event)
+  if(!event.requestContext?.http)return result
+  return {...result,headers:{'cache-control':'no-store','content-type':'application/json; charset=utf-8',...result.headers,...controls}}
 }

@@ -159,6 +159,8 @@ export function memory(){
   },
   async patch(id,change){
    const t=trips.get(id);if(!t)throw fault(404,'Departure not found.')
+   if(change.expectedSeats!==undefined&&change.expectedSeats!==t.seats)throw fault(409,'Seat count changed.')
+   delete change.expectedSeats
    if(change.gate&&change.gate!==t.gate)t.previousGate=t.gate
    Object.assign(t,change,{updatedAt:new Date().toISOString()})
    return {...t}
@@ -172,14 +174,14 @@ export function memory(){
    if(!t)throw fault(404,'Departure not found.')
    if(!bookable(t))throw fault(409,'No seats remain on this departure.')
    if(user){
-    const existingActive=[...reservations.values()].find(r=>r.userId===user.id&&r.status==='reserved'&&r.tripId===tripId)
-    if(existingActive)return {...existingActive}
+    const existingActive=[...reservations.values()].find(r=>r.userId===user.id&&r.status==='reserved')
+    if(existingActive)throw fault(409,'Release your current seat before reserving another.')
    }
    t.seats--
    const r={
     id,
     tripId,
-    passCode:id.slice(-6).toUpperCase(),
+    passCode:randomUUID().slice(0,8).toUpperCase(),
     status:'reserved',
     userId:user?.id||'guest',
     userName:user?.name||'Demo Rider',
@@ -205,10 +207,11 @@ export function memory(){
   listReservations:async()=>[...reservations.values()].map(r=>({...r})),
   listUserReservations:async userId=>[...reservations.values()].filter(r=>r.userId===userId).map(r=>({...r})),
   getReservation:async id=>reservations.get(id)?{...reservations.get(id)}:null,
-  async checkInReservation(codeOrId,actor){
+  async checkInReservation(codeOrId,actor,expectedTrip){
    const needle=String(codeOrId||'').trim().toUpperCase()
    const r=[...reservations.values()].find(item=>item.id.toUpperCase()===needle||item.passCode.toUpperCase()===needle)
    if(!r)throw fault(404,'Boarding pass not found.')
+   if(expectedTrip&&r.tripId!==expectedTrip)throw fault(409,'This pass belongs to another departure.')
    if(r.status==='cancelled')throw fault(409,'This boarding pass was cancelled.')
    if(r.status==='boarded')throw fault(409,'Passenger already boarded at '+r.boardedAt)
    r.status='boarded'

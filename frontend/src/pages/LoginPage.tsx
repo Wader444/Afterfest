@@ -1,3 +1,4 @@
+import { NightRide } from '../components/NightRide'
 import { FormEvent, useEffect, useState } from 'react'
 import { api, ApiError, setStoredSession } from '../api'
 import { DemoAccount, Role, User, homeRouteForRole, roleLabel } from '../types'
@@ -12,8 +13,8 @@ interface Props {
 const PORTAL_META: Record<Role, { title: string; subtitle: string; badge: string }> = {
   student: {
     title: 'Student Portal',
-    subtitle: 'Campus shuttle passes, hostel loops, and session wayfinding.',
-    badge: 'Campus Rider'
+    subtitle: 'Sign in to reserve a seat and keep your boarding pass handy.',
+    badge: 'Rider access'
   },
   attendee: {
     title: 'Attendee Portal',
@@ -109,33 +110,24 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
           <span className="brand-icon"><Icon name="bus" size={20} /></span>
           <div>
             <strong>AfterFest</strong>
-            <small>ENTERPRISE LOGISTICS OS</small>
+            <small>CAMPUS TRANSIT</small>
           </div>
         </div>
 
         <div className="login-copy">
-          <div className="eyebrow"><Icon name="snow" size={15} /> WINTER TECH FEST <span></span> MULTI-ROLE PLATFORM</div>
-          <h1>One campus.<br /><em>Zero confusion.</em></h1>
-          <p>
-            Every student, attendee, organizer, and dispatcher signs in to their dedicated workspace.
-            Events, gate assignments, seat allotments, and live crowd wayfinding stay synchronized across campus.
-          </p>
+          <div className="eyebrow"><Icon name="snow" size={16} /> WINTER TECH FEST <span /> 2026</div>
+          <h1>Catch your<br /><em>ride home.</em></h1>
+          <p>Find your gate and save a seat on the next shuttle before you leave the venue.</p>
+          <button className="ghost-light" type="button" onClick={onViewPublicBoard}>
+            View live departures <Icon name="arrow" size={17} />
+          </button>
         </div>
-
-        <div className="portal-features">
-          <div><Icon name="shield" size={17} /><span>Strict role-based JWT portals &amp; immutable audit logs</span></div>
-          <div><Icon name="zap" size={17} /><span>Atomic last-seat reservations (DynamoDB transactions)</span></div>
-          <div><Icon name="map" size={17} /><span>Live campus map linking events to nearest pickup gates</span></div>
-          <div><Icon name="bus" size={17} /><span>Organizer → Dispatcher surge handoff in real time</span></div>
-        </div>
-
-        <button className="ghost-light" type="button" onClick={onViewPublicBoard}>
-          View live public departure board <Icon name="arrow" size={16} />
-        </button>
+        <NightRide />
       </div>
 
       <div className="login-card-wrap">
         <div className="login-card">
+          <div className="login-intro">Choose your role</div>
           <div className="role-switcher" role="tablist" aria-label="Select portal">
             {(['student', 'attendee', 'organizer', 'dispatcher', 'admin'] as Role[]).map(r => (
               <button
@@ -146,6 +138,8 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
                 className={selectedRole === r ? 'active' : ''}
                 onClick={() => {
                   setSelectedRole(r)
+                  if (r === 'student' || r === 'attendee') setRegisterRole(r)
+                  else setTab('login')
                   setError('')
                   const match = demoAccounts.find(d => d.role === r)
                   if (match && tab === 'login' && !email) {
@@ -153,23 +147,23 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
                   }
                 }}
               >
-                {roleLabel(r)}
+                {r === 'admin' ? 'Admin' : roleLabel(r)}
               </button>
             ))}
           </div>
 
-          <div className="login-header">
-            <span className="pill-subtle">{meta.badge}</span>
+          <div className="login-header" key={selectedRole+tab}>
+            <span className="auth-kicker">{tab === 'login' ? meta.badge : 'Rider access'}</span>
             <h2>{tab === 'login' ? meta.title : 'Create Rider Account'}</h2>
-            <p className="muted-sm">{tab === 'login' ? meta.subtitle : 'Self-register as a Student or Attendee. Staff credentials are issued by an Admin.'}</p>
+            <p className="muted-sm">{tab === 'login' ? meta.subtitle : 'Students and visitors can create accounts. Ask your team lead for staff access.'}</p>
           </div>
 
           <div className="auth-tabs">
             <button type="button" className={tab === 'login' ? 'active' : ''} onClick={() => { setTab('login'); setError('') }}>
-              Sign in with credentials
+              Sign in
             </button>
             <button type="button" className={tab === 'register' ? 'active' : ''} onClick={() => { setTab('register'); setError('') }}>
-              New Student / Attendee
+              Create account
             </button>
           </div>
 
@@ -183,7 +177,7 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
                   type="email"
                   required
                   autoComplete="email"
-                  placeholder="name@afterfest.demo"
+                  placeholder="you@university.edu"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                 />
@@ -194,14 +188,14 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
                   type="password"
                   required
                   autoComplete="current-password"
-                  placeholder="Enter your password"
+                  placeholder="Your password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                 />
               </label>
               <button className="primary full-btn" type="submit" disabled={busy}>
                 <Icon name="lock" size={16} />
-                {busy ? 'Authenticating…' : `Sign in to ${meta.title}`}
+                {busy ? 'Authenticating…' : 'Sign in'}
               </button>
             </form>
           ) : (
@@ -243,22 +237,23 @@ export function LoginPage({ initialRole = 'student', onAuthenticated, onViewPubl
                 />
               </label>
               <label>
-                Password (min 6 chars)
+                Password (10–128 characters)
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={10} maxLength={128}
                   placeholder="Create a strong password"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
                 />
               </label>
               <button className="primary full-btn" type="submit" disabled={busy}>
-                {busy ? 'Creating account…' : 'Create account & enter portal'}
+                {busy ? 'Creating account…' : 'Create account'}
               </button>
             </form>
           )}
 
+          <div className="board-link">Just checking times? <button type="button" onClick={onViewPublicBoard}>Open the board <Icon name="arrow" size={15} /></button></div>
           {demoAccounts.length > 0 && (
             <div className="demo-creds">
               <div className="demo-creds-head">

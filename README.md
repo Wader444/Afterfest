@@ -1,4 +1,10 @@
-# AfterFest Enterprise
+# AfterFest · Winter Hacks 2026
+
+**[Open the live departure board](https://xde3wq094j.execute-api.ap-south-1.amazonaws.com/rider)** · [Sign in](https://xde3wq094j.execute-api.ap-south-1.amazonaws.com/login) · [Verification results](aws/VERIFICATION.md)
+
+At 20:40, two students leave the winter festival for the same metro shuttle. There is one seat. AfterFest lets them check the gate, reserve that seat once and bring a QR pass to the driver. Try **Events → Wayfind** to find the pickup point. All people, events and trips are fictional.
+
+React and TypeScript run in the browser. Amazon API Gateway routes HTTPS traffic to a Node.js Lambda function that serves the site and the API. Amazon DynamoDB commits the seat decrement, rider hold, pass code and booking together. CloudFormation provisions the stack in Mumbai. The board refreshes every five seconds while visible.
 
 [AWS deployment and private sign-in guide](aws/README.md) · [Downloadable CloudFormation template](aws/releases/AfterFest-AWS.json)
 
@@ -58,7 +64,8 @@ npm run dev
 
 ```sh
 # Backend RBAC, auth, atomic seat race, check-in, and surge workflow tests
-node --test backend/api.test.mjs
+node --test backend/api.test.mjs aws/package.test.mjs
+node backend/load.local.mjs
 
 # Frontend TypeScript check + production build
 cd frontend && npm run build
@@ -69,3 +76,8 @@ cd frontend && npm run build
 Use the [single-stack guide](aws/README.md) for the deployed version. The [older SAM guide](DEPLOY.md) describes a separate installation.
 
 See **[DEMO.md](DEMO.md)** for the concise recording runbook.
+
+
+## Credits
+
+Team Revengers used ChatGPT and OpenAI Codex for development, deployment, testing and demo preparation. The artwork is drawn in SVG in this repository. The frontend uses React and React DOM (MIT), node-qrcode (MIT), TypeScript (Apache-2.0) and Vite (MIT). The hosted backend uses the AWS SDK for JavaScript v3 (Apache-2.0) supplied by Lambda. See the [project license](LICENSE) and the packages’ own license notices.

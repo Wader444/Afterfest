@@ -37,7 +37,7 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
         time: fd.get('time'),
         gate: fd.get('gate'),
         status: fd.get('status'),
-        seats: Number(fd.get('seats')),
+        ...(Number(fd.get('seats')) !== Number(fd.get('originalSeats')) ? { seats: Number(fd.get('seats')), expectedSeats: Number(fd.get('originalSeats')) } : {}),
         vehicle: fd.get('vehicle'),
         driver: fd.get('driver')
       })
@@ -208,7 +208,7 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
                         {TRIP_STATUSES.map(s => <option key={s} value={s}>{titleCase(s)}</option>)}
                       </select>
                     </label>
-                    <label>Seats left<input type="number" name="seats" min="0" max="120" defaultValue={t.seats} required /></label>
+                    <input type="hidden" name="originalSeats" value={t.seats} readOnly /><label>Seats left<input key={t.seats} type="number" name="seats" min="0" max={t.seats} defaultValue={t.seats} required /></label>
                     <label>Vehicle<input name="vehicle" defaultValue={t.vehicle || ''} /></label>
                     <label>Driver<input name="driver" defaultValue={t.driver || ''} /></label>
                     <button className="primary sm" disabled={!fresh || busy}>Publish update</button>
@@ -253,12 +253,12 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
       {tab === 'checkin' && (
         <section className="card-panel narrow">
           <h3>Boarding pass scanner / check-in</h3>
-          <p className="muted-sm">Enter the 6-character pass code shown on a rider’s boarding pass to mark them boarded and prevent duplicate use.</p>
+          <p className="muted-sm">Type the pass code or paste the text from a QR reader. A pass can only be used once.</p>
           <form className="stack-form" onSubmit={boardPass}>
             <label>Pass code or request ID
               <input
                 required
-                placeholder="e.g. A3F92C"
+                placeholder="e.g. A3F92C71"
                 value={passCode}
                 onChange={e => setPassCode(e.target.value)}
                 autoComplete="off"

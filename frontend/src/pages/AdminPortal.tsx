@@ -78,14 +78,14 @@ export function AdminPortal({ user, analytics, users, audit, onRefresh }: Props)
         <div className="eyebrow">
           <Icon name="shield" size={15} /> COMMAND CENTER <span></span> {user.name.toUpperCase()}
         </div>
-        <h1>Enterprise <em>control.</em></h1>
-        <p>Live campus telemetry, role-based credential issuance (IAM), and immutable audit history.</p>
+        <h1>Campus <em>overview</em></h1>
+        <p>Review ridership, manage staff accounts and check recent activity.</p>
         <div className="track-lines" aria-hidden="true"><b /><b /><b /><i /><i /></div>
       </section>
 
       <div className="subnav">
         <button className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Icon name="chart" size={16} /> Analytics &amp; Gates</button>
-        <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Icon name="users" size={16} /> Credentials &amp; IAM ({users.length})</button>
+        <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}><Icon name="users" size={16} /> Accounts ({users.length})</button>
         <button className={tab === 'audit' ? 'active' : ''} onClick={() => setTab('audit')}><Icon name="shield" size={16} /> Audit Log ({audit.length})</button>
       </div>
 

@@ -66,7 +66,7 @@ export const makeApi=(store,{
     detail
    })
   }catch(err){
-   console.error('Audit write failed:',err)
+   console.error('Audit write failed:',err.name)
   }
  }
 
@@ -107,7 +107,7 @@ export const makeApi=(store,{
     const {name,email,password,role='attendee',organization=''}=parseBody(input)
     if(typeof name!=='string'||name.trim().length<2)throw fault(400,'Enter your full name (at least 2 characters).')
     if(typeof email!=='string'||!emailRegex.test(email.trim()))throw fault(400,'Enter a valid email address.')
-    if(typeof password!=='string'||password.length<6)throw fault(400,'Password must be at least 6 characters.')
+    if(typeof password!=='string'||password.length<10||password.length>128)throw fault(400,'Use a password with 10 to 128 characters.')
     if(!RIDER_ROLES.includes(role))throw fault(403,'Self-registration is available only for Attendee and Student accounts. Contact an Admin for staff credentials.')
     const prefix=role==='student'?'STU':'ATT'
     const passId=`AF-${prefix}-${randomUUID().slice(0,4).toUpperCase()}`
@@ -142,6 +142,13 @@ export const makeApi=(store,{
    }
 
    // Public Discovery Reads (no PII exposed)
+   if(method==='GET'&&path==='/api/board'){
+    const [trips,events,venues,announcements]=await Promise.all([
+     store.list(),store.listEvents(),store.listVenues(),store.listAnnouncements()
+    ])
+    return json(200,{trips:trips.sort((a,b)=>a.time.localeCompare(b.time)),
+     events:events.sort((a,b)=>a.startTime.localeCompare(b.startTime)),venues,announcements})
+   }
    if(method==='GET'&&path==='/api/trips'){
     const trips=(await store.list()).sort((a,b)=>a.time.localeCompare(b.time))
     return json(200,{trips})
@@ -213,7 +220,8 @@ export const makeApi=(store,{
     const {user}=await requireRoles(h,['dispatcher','admin'])
     const {passCode}=parseBody(input)
     if(typeof passCode!=='string'||!passCode.trim())throw fault(400,'Enter a boarding pass code or ID.')
-    const reservation=await store.checkInReservation(passCode.trim(),user)
+    const scanned=passCode.trim().match(/^AFTERFEST-PASS:([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)$/)
+    const reservation=await store.checkInReservation(scanned?.[1]||passCode.trim(),user,scanned?.[2])
     await audit(user,'PASS_BOARDED',reservation.tripId,`Boarded ${reservation.userName} (${reservation.passCode||reservation.id.slice(-6).toUpperCase()}).`)
     return json(200,{reservation})
    }
@@ -279,6 +287,15 @@ export const makeApi=(store,{
      change.capacity=c
     }
     if(!Object.keys(change).length)throw fault(400,'No dispatch changes supplied.')
+    if('seats' in change||'capacity' in change){
+     const current=await store.getTrip(tripMatch[1])
+     if(!current)throw fault(404,'Departure not found.')
+     if((change.seats??current.seats)>(change.capacity??current.capacity))throw fault(400,'Seats cannot exceed bus capacity.')
+     if((change.seats??current.seats)>current.seats+(change.capacity??current.capacity)-current.capacity)
+      throw fault(409,'Add capacity before increasing available seats.')
+     if(p.expectedSeats!==undefined&&p.expectedSeats!==current.seats)throw fault(409,'Seat count changed. Reopen the editor.')
+     change.expectedSeats=current.seats
+    }
     const trip=await store.patch(tripMatch[1],change)
     await audit(user,'TRIP_UPDATED',trip.id,`Updated ${Object.keys(change).join(', ')} -> ${JSON.stringify(change)}`)
     return json(200,{trip})
@@ -569,7 +586,8 @@ export const makeApi=(store,{
 
    return json(404,{error:'Endpoint not found.'})
   }catch(e){
-   if(!e.status)console.error(e)
+   if(['TransactionCanceledException','ConditionalCheckFailedException','TransactionConflictException'].includes(e.name))return json(409,{error:'The record changed. Refresh and try again.'})
+   if(!e.status)console.error(e.name||'Request failed')
    return json(e.status||500,{error:e.status?e.message:'Service temporarily unavailable. Try again.'})
   }
  }
