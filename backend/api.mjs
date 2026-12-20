@@ -38,7 +38,7 @@ export const makeApi=(store,{
   const token=extractToken(headers)
   if(!token)throw fault(401,'Sign in required. Please log in with your credentials.')
   const claims=verifyToken(token,jwtSecret)
-  if(!claims||revokedJtis.has(claims.jti))throw fault(401,'Session expired or invalid. Please sign in again.')
+  if(!claims||revokedJtis.has(claims.jti)||await store.isRevoked?.(claims.jti))throw fault(401,'Session expired or invalid. Please sign in again.')
   const user=await store.getUserById(claims.sub)
   if(!user||!user.active)throw fault(401,'Account is inactive or no longer exists.')
   return {user,claims}
@@ -133,10 +133,11 @@ export const makeApi=(store,{
    }
 
    if(method==='POST'&&path==='/api/auth/logout'){
-    try{
-     const {claims}=await authenticate(h)
-     if(claims?.jti)revokedJtis.add(claims.jti)
-    }catch{/* ignore expired */}
+    const claims=verifyToken(extractToken(h),jwtSecret)
+    if(claims?.jti){
+     if(store.revoke)await store.revoke(claims.jti,claims.exp)
+     else revokedJtis.add(claims.jti)
+    }
     return json(200,{ok:true})
    }
 

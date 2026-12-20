@@ -74,7 +74,7 @@ export function seedSurgeRequests(){
  ]
 }
 
-export function seedUsers(){
+export function seedUsers(passwordFor=account=>account.password){
  const now=new Date().toISOString()
  const passIds={
   'student@afterfest.demo':'AF-STU-2042',
@@ -91,7 +91,7 @@ export function seedUsers(){
   organization:a.organization,
   passId:passIds[a.email],
   active:true,
-  passwordHash:hashPassword(a.password),
+  passwordHash:hashPassword(passwordFor(a)),
   createdAt:now
  }))
 }
@@ -117,8 +117,8 @@ export function memory(){
  const surges=new Map(seedSurgeRequests().map(s=>[s.id,s]))
  const audit=seedAudit()
 
- const replay=(prior,tripId)=>{
-  if(prior.tripId!==tripId)throw fault(409,'Request ID already used.')
+ const replay=(prior,tripId,user)=>{
+  if(prior.userId!==(user?.id||'guest')||prior.tripId!==tripId)throw fault(409,'Request ID already used.')
   return {...prior}
  }
 
@@ -167,7 +167,7 @@ export function memory(){
   // Reservations
   async reserve(tripId,id,user=null){
    const prior=reservations.get(id)
-   if(prior)return replay(prior,tripId)
+   if(prior)return replay(prior,tripId,user)
    const t=trips.get(tripId)
    if(!t)throw fault(404,'Departure not found.')
    if(!bookable(t))throw fault(409,'No seats remain on this departure.')

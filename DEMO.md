@@ -1,6 +1,6 @@
 # Demo Runbook — AfterFest Enterprise (target: 2:50)
 
-For the full cloud deployment guide and production checklist, see **[DEPLOY.md](DEPLOY.md)**.
+For the AWS demo, follow the [private sign-in steps](aws/README.md#sign-in-privately) before recording. Keep the initial passwords off screen.
 
 - **0:00–0:20**: Open `/login`. Introduce the campus fest logistics problem: attendees don't know which building connects to which gate or which shuttle still has seats. Show the dedicated role tabs (`Student`, `Attendee`, `Organizer`, `Dispatcher`, `Admin`).
 - **0:20–0:50**: Sign in as **Student** (`student@afterfest.demo`). Browse **Events**, click **Wayfind**, and highlight the interactive **Campus Map** connecting Main Auditorium → Gate 2 (2 min walk).

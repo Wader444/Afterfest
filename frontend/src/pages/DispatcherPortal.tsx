@@ -29,7 +29,8 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
   async function updateTrip(ev: FormEvent<HTMLFormElement>, trip: Trip) {
     ev.preventDefault()
     if (!fresh) return
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null)
     try {
       await api(`/api/trips/${encodeURIComponent(trip.id)}`, 'PATCH', {
@@ -52,7 +53,8 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
 
   async function addTrip(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null)
     try {
       await api('/api/trips', 'POST', {
@@ -66,7 +68,7 @@ export function DispatcherPortal({ user, trips, reservations, surges, fresh, onR
         notes: fd.get('notes')
       })
       setShowAddTrip(false)
-      ev.currentTarget.reset()
+      form.reset()
       setNotice({ text: 'New shuttle added and published to rider boards.' })
       onRefresh()
     } catch (e) {

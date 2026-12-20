@@ -1,6 +1,6 @@
 # AfterFest Enterprise — Cloud Deployment & Product Demo Guide
 
-This guide takes you from the local repo to a live, HTTPS, cloud-deployed multi-role campus tech fest logistics platform on AWS, ready for real users and a sharp product demo video.
+> The current Mumbai deployment uses the [single-stack guide](aws/README.md). Follow that guide for updates and staff access. The separate SAM setup below uses publicly known demo passwords and is only suitable for an isolated sandbox. Never run its seed script against the active stack.
 
 ---
 
@@ -70,7 +70,7 @@ sam deploy `
     ShowDemoAccounts=true
 ```
 
-> **Security note for real production events:** Set `ShowDemoAccounts=false` so the `/login` page hides the quick-fill sandbox credential chips, then issue real staff accounts from `/admin`.
+> **Sandbox warning.** Setting `ShowDemoAccounts=false` only hides the quick-fill buttons. Change or disable all seeded credentials before exposing any deployment.
 
 Record the stack outputs shown at the end:
 - `ApiBase` — e.g. `https://abc123.execute-api.ap-south-1.amazonaws.com`

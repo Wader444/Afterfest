@@ -48,6 +48,12 @@ test('single last seat race, idempotency replay, and atomic cancellation',async(
  // Reusing same request ID for another trip is rejected
  assert.equal((await call('POST','/api/reservations',{tripId:'metro-2105',requestId:winnerReqId},winnerToken)).status,409)
 
+ // A replay is only valid for the original rider.
+ const otherToken=winnerToken===stuToken?attToken:stuToken
+ const stolen=await call('POST','/api/reservations',{tripId:'metro-2040',requestId:winnerReqId},otherToken)
+ assert.equal(stolen.status,409)
+ assert.equal(stolen.reservation,undefined)
+
  // Seats dropped to 0
  const afterBook=await call('GET','/api/trips')
  assert.equal(afterBook.trips.find(t=>t.id==='metro-2040').seats,0)

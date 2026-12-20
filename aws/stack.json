@@ -1,0 +1,66 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "AfterFest campus demo. Public HTTPS site and API with a private DynamoDB table.",
+  "Resources": {
+    "Board": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "TimeToLiveSpecification":{"AttributeName":"expiresAt","Enabled":true},
+        "AttributeDefinitions": [{"AttributeName":"pk","AttributeType":"S"}],
+        "KeySchema": [{"AttributeName":"pk","KeyType":"HASH"}]
+      }
+    },
+    "ExecutionRole": {
+      "Type":"AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument":{"Version":"2012-10-17","Statement":[
+          {"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}
+        ]},
+        "Policies":[{"PolicyName":"AfterFestData","PolicyDocument":{
+          "Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:Scan","dynamodb:PutItem","dynamodb:UpdateItem","dynamodb:DeleteItem"],"Resource":{"Fn::GetAtt":["Board","Arn"]}},
+            {"Effect":"Allow","Action":["logs:CreateLogStream","logs:PutLogEvents"],"Resource":{"Fn::GetAtt":["Logs","Arn"]}}
+          ]
+        }}]
+      }
+    },
+    "Logs": {
+      "Type":"AWS::Logs::LogGroup",
+      "Properties":{"RetentionInDays":7}
+    },
+    "App": {
+      "Type":"AWS::Lambda::Function",
+      "Properties":{
+        "Runtime":"nodejs24.x","Handler":"index.handler","MemorySize":512,"Timeout":20,
+        "LoggingConfig":{"LogGroup":{"Ref":"Logs"}},
+        "Role":{"Fn::GetAtt":["ExecutionRole","Arn"]},
+        "Environment":{"Variables":{"TABLE_NAME":{"Ref":"Board"}}}
+      }
+    },
+    "Api":{"Type":"AWS::ApiGatewayV2::Api","Properties":{
+      "Name":{"Ref":"AWS::StackName"},"ProtocolType":"HTTP"
+    }},
+    "Integration":{"Type":"AWS::ApiGatewayV2::Integration","Properties":{
+      "ApiId":{"Ref":"Api"},"IntegrationType":"AWS_PROXY","IntegrationMethod":"POST",
+      "IntegrationUri":{"Fn::GetAtt":["App","Arn"]},"PayloadFormatVersion":"2.0"
+    }},
+    "Permission":{"Type":"AWS::Lambda::Permission","Properties":{
+      "FunctionName":{"Ref":"App"},"Action":"lambda:InvokeFunction","Principal":"apigateway.amazonaws.com",
+      "SourceArn":{"Fn::Sub":"arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*"}
+    }},
+    "Route":{"Type":"AWS::ApiGatewayV2::Route","Properties":{
+      "ApiId":{"Ref":"Api"},"RouteKey":"$default","Target":{"Fn::Sub":"integrations/${Integration}"}
+    }},
+    "Stage":{"Type":"AWS::ApiGatewayV2::Stage","DependsOn":["Route","Permission"],"Properties":{
+      "ApiId":{"Ref":"Api"},"StageName":"$default","AutoDeploy":true,
+      "DefaultRouteSettings":{"ThrottlingBurstLimit":40,"ThrottlingRateLimit":15}
+    }}
+  },
+  "Outputs":{
+    "Website":{"Value":{"Fn::Sub":"${Api.ApiEndpoint}/login"}},
+    "Health":{"Value":{"Fn::Sub":"${Api.ApiEndpoint}/api/health"}},
+    "FunctionName":{"Value":{"Ref":"App"}},
+    "TableName":{"Value":{"Ref":"Board"}}
+  }
+}

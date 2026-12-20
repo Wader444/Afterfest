@@ -28,7 +28,8 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
 
   async function createEvent(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null)
     try {
       await api('/api/events', 'POST', {
@@ -42,7 +43,7 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
         description: fd.get('description')
       })
       setShowCreate(false)
-      ev.currentTarget.reset()
+      form.reset()
       setNotice({ text: 'Event published to student & attendee schedules.' })
       onRefresh()
     } catch (e) {
@@ -54,7 +55,8 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
 
   async function updateEvent(ev: FormEvent<HTMLFormElement>, id: string) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null)
     try {
       await api(`/api/events/${id}`, 'PATCH', {
@@ -89,7 +91,8 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
 
   async function submitSurge(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     const eventId = String(fd.get('eventId') || '')
     const matched = events.find(e => e.id === eventId)
     setBusy(true); setNotice(null)
@@ -103,7 +106,7 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
         neededBy: fd.get('neededBy'),
         reason: fd.get('reason')
       })
-      ev.currentTarget.reset()
+      form.reset()
       setNotice({ text: 'Surge request sent to the Dispatcher desk in real time.' })
       onRefresh()
     } catch (e) {
@@ -115,7 +118,8 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
 
   async function postAnnouncement(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null)
     try {
       await api('/api/announcements', 'POST', {
@@ -123,7 +127,7 @@ export function OrganizerPortal({ user, events, venues, announcements, surges, o
         message: fd.get('message'),
         severity: fd.get('severity')
       })
-      ev.currentTarget.reset()
+      form.reset()
       setNotice({ text: 'Broadcast pushed live to all rider boards.' })
       onRefresh()
     } catch (e) {

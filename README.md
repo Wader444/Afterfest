@@ -1,5 +1,9 @@
 # AfterFest Enterprise
 
+[AWS deployment and private sign-in guide](aws/README.md) · [Downloadable CloudFormation template](aws/releases/AfterFest-AWS.json)
+
+The Mumbai deployment serves the UI and API from the same HTTPS address. In CloudFormation, open **afterfest-campus → Outputs → Website** for the login link. Anyone can view the rider board. Use fictional data for demos.
+
 A multi-role campus tech fest logistics, wayfinding, and live shuttle dispatch platform. Built with separate credential-based portals for **Students**, **Attendees**, **Organizers**, **Dispatchers**, and **Admins** — running zero-setup locally or serverless on **AWS (HTTP API + Lambda + DynamoDB)**.
 
 ## Portals & Separation of Concerns
@@ -10,17 +14,21 @@ A multi-role campus tech fest logistics, wayfinding, and live shuttle dispatch p
 | **Rider Board & Wayfinding** | `/rider` | `student`, `attendee` (public read) | Live shuttle departures, atomic last-seat reservations, QR boarding pass, seat cancellation, fest events & RSVP, interactive SVG campus map, live alerts |
 | **Organizer Console** | `/organizer` | `organizer`, `admin` | Event CRUD & venue/gate mapping, attendee pass check-in, campus broadcasts, **Surge Requests** to Dispatchers |
 | **Dispatch Desk** | `/dispatcher` | `dispatcher`, `admin` | Fleet/trip CRUD, seat allotments, gate moves (`previousGate` diff), Gate Board, Boarding Pass scanner, passenger manifest & reassignment, Surge Queue approval |
-| **Command Center** | `/admin` | `admin` | Executive KPIs, gate crowd pressure bars, IAM credential issuance & suspension, immutable Audit Log |
+| **Command Center** | `/admin` | `admin` | Executive KPIs, gate crowd pressure bars, app account creation and suspension, audit log |
 
-## Run Locally (Zero Setup)
+## Run locally
 
 Requires **Node.js 22+**.
 
 ```sh
+cd frontend
+npm ci
+npm run build
+cd ..
 node backend/server.mjs
 ```
 
-Open **http://127.0.0.1:8787/login** (the production frontend bundle is pre-built in `frontend/dist`).
+Open **http://127.0.0.1:8787/login**. These local accounts are separate from the AWS deployment.
 
 ### Demo Credentials (Local Sandbox Only)
 
@@ -58,6 +66,6 @@ cd frontend && npm run build
 
 ## Deploy to the Cloud & Record Demo
 
-See **[DEPLOY.md](DEPLOY.md)** for full AWS SAM + DynamoDB + Amplify deployment instructions, SPA rewrite rules, security checklist, and the product demo video script.
+Use the [single-stack guide](aws/README.md) for the deployed version. The [older SAM guide](DEPLOY.md) describes a separate installation.
 
 See **[DEMO.md](DEMO.md)** for the concise recording runbook.

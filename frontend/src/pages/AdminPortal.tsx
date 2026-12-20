@@ -22,7 +22,8 @@ export function AdminPortal({ user, analytics, users, audit, onRefresh }: Props)
 
   async function issueUser(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
-    const fd = new FormData(ev.currentTarget)
+    const form = ev.currentTarget
+    const fd = new FormData(form)
     setBusy(true); setNotice(null); setIssuedCreds(null)
     try {
       const passwordInput = String(fd.get('password') || '').trim()
@@ -35,7 +36,7 @@ export function AdminPortal({ user, analytics, users, audit, onRefresh }: Props)
       })
       setIssuedCreds({ email: res.user.email, role: res.user.role, password: res.temporaryPassword })
       setNotice({ text: `Credentials issued for ${res.user.name} (${roleLabel(res.user.role)}). Copy the password below before closing.` })
-      ev.currentTarget.reset()
+      form.reset()
       onRefresh()
     } catch (e) {
       setNotice({ text: e instanceof ApiError ? e.message : 'Could not issue account.', problem: true })

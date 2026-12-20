@@ -56,12 +56,17 @@ async function patchItem(kind,id,change,{trackGate=false}={}){
  throw fault(409,'Another operator changed this record concurrently. Refresh and try again.')
 }
 
-function replay(prior,tripId){
- if(prior.tripId!==tripId)throw fault(409,'Request ID already used.')
+function replay(prior,tripId,user){
+ if(prior.userId!==(user?.id||'guest')||prior.tripId!==tripId)throw fault(409,'Request ID already used.')
  return strip(prior)
 }
 
 export const awsStore={
+ // Keep logout effective across concurrent Lambda instances.
+ async isRevoked(id){return !!(await get('revoked',id))},
+ async revoke(id,expiresAt){
+  await db.send(new PutCommand({TableName,Item:{...key('revoked',id),expiresAt}}))
+ },
  // Users
  listUsers:()=>scanPrefix('user#'),
  async getUserById(id){
@@ -117,7 +122,7 @@ export const awsStore={
  async reserve(tripId,id,user=null){
   for(let attempt=0;attempt<4;attempt++){
    const prior=await get('reservation',id)
-   if(prior)return replay(prior,tripId)
+   if(prior)return replay(prior,tripId,user)
    const reservation={
     id,
     tripId,
@@ -147,7 +152,7 @@ export const awsStore={
    }catch(e){
     if(!['TransactionCanceledException','TransactionConflictException'].includes(e.name))throw e
     const committed=await get('reservation',id)
-    if(committed)return replay(committed,tripId)
+    if(committed)return replay(committed,tripId,user)
     const t=await get('trip',tripId)
     if(!t)throw fault(404,'Departure not found.')
     if(!bookable(t))throw fault(409,'No seats remain on this departure.')
